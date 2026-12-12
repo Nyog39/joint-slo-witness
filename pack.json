@@ -1,0 +1,1117 @@
+{
+  "format": "joint-slo-witness/v1",
+  "pin": {
+    "sha256": "e3a8705da633b3c33f9e717d5f1373668fdcbf3fd1277b1465405320138827e2",
+    "stateRoot": "sha256-aadcbe1342ef7b16d415cd7952219d2d26e4fa674011c2f8521732c60523e782"
+  },
+  "notes": {
+    "identity": [
+      [
+        "# Population contract"
+      ],
+      [
+        "At a given cutoff, what share of eligible requests both succeeded and finished on time?",
+        "Use one request once. Count unsuccessful attempts and timeouts in the latency population",
+        "too. If the instrumentation excludes them, stop and recover aligned counters. Two equally",
+        "long time windows can cover entirely different traffic."
+      ],
+      [
+        "Require an independent list of disjoint population keys covering the full scope. Each key",
+        "identifies a window, route, release, cohort and counting policy. Both exports must supply",
+        "exactly one row per key with matching totals. Use deltas across the same interval with",
+        "resets already resolved. A duplicate, missing key, decreasing cumulative count or",
+        "fractional count invalidates this input. An all-empty window has no share."
+      ],
+      [
+        "Key equality is an assumption about instrumentation. Check for overlapping cohorts,",
+        "sampling, retry double counts and clock drift upstream. A receipt cannot certify any of",
+        "those conditions. Never substitute a zero for an absent metric."
+      ]
+    ],
+    "bounds": [
+      [
+        "# Sharp overlap bounds"
+      ],
+      [
+        "Within one population of N requests, let S succeed. For inclusive latency cutoff T find L,",
+        "the cumulative count at the last edge at or below T (default 0). Let H be the count at the",
+        "first edge at or above T (default N). If an edge equals T, L and H agree. Otherwise the",
+        "bucket containing T can sit entirely on either side. Never interpolate it."
+      ],
+      [
+        "At least max(0, S + L - N) requests are good. At most N - L successes fit outside the",
+        "certainly fast group. At most min(S, H) are good because neither margin can be exceeded.",
+        "Both limits are attainable. Place every occupied bucket at its latest possible millisecond",
+        "and assign successes from slowest to fastest for the minimum. Reverse both choices for the",
+        "maximum. Represent an unbounded tail by a time larger than the final edge and T for the",
+        "minimum."
+      ],
+      [
+        "These are compatible examples, not recovered logs. Verify their margins by re-binning. Add",
+        "endpoint counts across disjoint populations before comparing with the global objective.",
+        "Averaging per-region percentages changes the denominator. Multiplying the two observed",
+        "rates assumes independence."
+      ]
+    ],
+    "decision": [
+      [
+        "# Deployment decision"
+      ],
+      [
+        "For a target of at least a/b, require ceil(a * N / b) good requests. Keep counts as",
+        "integers. A rounded dashboard can display 99% while the count misses by one."
+      ],
+      [
+        "PASS if the lower endpoint reaches the requirement. FAIL if the upper endpoint falls",
+        "short. Otherwise return UNKNOWN and show a pair of feasible tables on opposite sides.",
+        "INVALID means the input contract failed. Only PASS clears this one objective. The other",
+        "three outcomes all block an automated release, for different reasons."
+      ],
+      [
+        "For UNKNOWN, the smallest useful new metric is one joint counter. Increment it once when",
+        "an eligible request both succeeds and meets the inclusive cutoff. Keep its denominator,",
+        "interval and labels aligned. An exact latency bucket at the cutoff can settle bucket",
+        "uncertainty, yet still leave the pairing unknown. For INVALID repair telemetry before",
+        "recalculating. For FAIL investigate the observed window before generalizing to future",
+        "load."
+      ]
+    ]
+  },
+  "cases": [
+    {
+      "id": "pooled",
+      "query": "pooled dashboard",
+      "cutoffMs": 200,
+      "goal": {
+        "numerator": "99",
+        "denominator": "100"
+      },
+      "populations": [
+        "all"
+      ],
+      "status": [
+        {
+          "population": "all",
+          "total": "1000",
+          "ok": "994"
+        }
+      ],
+      "latency": [
+        {
+          "population": "all",
+          "total": "1000",
+          "le": [
+            [
+              200,
+              "994"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "disjoint",
+      "query": "disjoint misses",
+      "cutoffMs": 200,
+      "goal": {
+        "numerator": "99",
+        "denominator": "100"
+      },
+      "populations": [
+        "north",
+        "south"
+      ],
+      "status": [
+        {
+          "population": "north",
+          "total": "500",
+          "ok": "494"
+        },
+        {
+          "population": "south",
+          "total": "500",
+          "ok": "500"
+        }
+      ],
+      "latency": [
+        {
+          "population": "south",
+          "total": "500",
+          "le": [
+            [
+              200,
+              "494"
+            ]
+          ]
+        },
+        {
+          "population": "north",
+          "total": "500",
+          "le": [
+            [
+              200,
+              "500"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "overlap",
+      "query": "overlapping misses",
+      "cutoffMs": 200,
+      "goal": {
+        "numerator": "99",
+        "denominator": "100"
+      },
+      "populations": [
+        "stable",
+        "unstable"
+      ],
+      "status": [
+        {
+          "population": "stable",
+          "total": "994",
+          "ok": "994"
+        },
+        {
+          "population": "unstable",
+          "total": "6",
+          "ok": "0"
+        }
+      ],
+      "latency": [
+        {
+          "population": "unstable",
+          "total": "6",
+          "le": [
+            [
+              200,
+              "0"
+            ]
+          ]
+        },
+        {
+          "population": "stable",
+          "total": "994",
+          "le": [
+            [
+              200,
+              "994"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gap",
+      "query": "missing boundary",
+      "cutoffMs": 200,
+      "goal": {
+        "numerator": "99",
+        "denominator": "100"
+      },
+      "populations": [
+        "all"
+      ],
+      "status": [
+        {
+          "population": "all",
+          "total": "1000",
+          "ok": "1000"
+        }
+      ],
+      "latency": [
+        {
+          "population": "all",
+          "total": "1000",
+          "le": [
+            [
+              100,
+              "985"
+            ],
+            [
+              250,
+              "999"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "exact",
+      "query": "rounding upward",
+      "cutoffMs": 200,
+      "goal": {
+        "numerator": "99",
+        "denominator": "100"
+      },
+      "populations": [
+        "all"
+      ],
+      "status": [
+        {
+          "population": "all",
+          "total": "1001",
+          "ok": "996"
+        }
+      ],
+      "latency": [
+        {
+          "population": "all",
+          "total": "1001",
+          "le": [
+            [
+              200,
+              "996"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "precision",
+      "query": "precision cliff",
+      "cutoffMs": 200,
+      "goal": {
+        "numerator": "99",
+        "denominator": "100"
+      },
+      "populations": [
+        "all"
+      ],
+      "status": [
+        {
+          "population": "all",
+          "total": "900719925474099300",
+          "ok": "900719925474099300"
+        }
+      ],
+      "latency": [
+        {
+          "population": "all",
+          "total": "900719925474099300",
+          "le": [
+            [
+              200,
+              "891712726219358306"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "mismatch",
+      "query": "different populations",
+      "cutoffMs": 200,
+      "goal": {
+        "numerator": "99",
+        "denominator": "100"
+      },
+      "populations": [
+        "blue"
+      ],
+      "status": [
+        {
+          "population": "blue",
+          "total": "1000",
+          "ok": "1000"
+        }
+      ],
+      "latency": [
+        {
+          "population": "green",
+          "total": "1000",
+          "le": [
+            [
+              200,
+              "1000"
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "outputs": {
+    "identity": {
+      "verify": {
+        "ok": true,
+        "version": "knolo-receipt-bundle-v1",
+        "type": "openclaw-knolo-query-v1",
+        "receiptId": "qr_3fdf466996e241d0825c1fc4",
+        "byteSha256": "e3a8705da633b3c33f9e717d5f1373668fdcbf3fd1277b1465405320138827e2",
+        "stateRoot": "sha256-aadcbe1342ef7b16d415cd7952219d2d26e4fa674011c2f8521732c60523e782",
+        "principal": "box:reader",
+        "redactedCaller": false,
+        "integrity": "record-and-replay",
+        "decision": "allow"
+      },
+      "cite": {
+        "version": "knolo-verified-answer-v1",
+        "bundleSha256": "sha256-f5506ed60ecb632a7f1e1d79ff975e825f0c66f455a74785830ab2b8713350ff",
+        "pack": {
+          "byteSha256": "e3a8705da633b3c33f9e717d5f1373668fdcbf3fd1277b1465405320138827e2",
+          "stateRoot": "sha256-aadcbe1342ef7b16d415cd7952219d2d26e4fa674011c2f8521732c60523e782"
+        }
+      }
+    },
+    "bounds": {
+      "verify": {
+        "ok": true,
+        "version": "knolo-receipt-bundle-v1",
+        "type": "openclaw-knolo-query-v1",
+        "receiptId": "qr_c87d83609d294191a99de54f",
+        "byteSha256": "e3a8705da633b3c33f9e717d5f1373668fdcbf3fd1277b1465405320138827e2",
+        "stateRoot": "sha256-aadcbe1342ef7b16d415cd7952219d2d26e4fa674011c2f8521732c60523e782",
+        "principal": "box:reader",
+        "redactedCaller": false,
+        "integrity": "record-and-replay",
+        "decision": "allow"
+      },
+      "cite": {
+        "version": "knolo-verified-answer-v1",
+        "bundleSha256": "sha256-e91ca2b403c342cd71ddf0d409945d790da96da58d5b843be40ded2284a38469",
+        "pack": {
+          "byteSha256": "e3a8705da633b3c33f9e717d5f1373668fdcbf3fd1277b1465405320138827e2",
+          "stateRoot": "sha256-aadcbe1342ef7b16d415cd7952219d2d26e4fa674011c2f8521732c60523e782"
+        }
+      }
+    },
+    "decision": {
+      "verify": {
+        "ok": true,
+        "version": "knolo-receipt-bundle-v1",
+        "type": "openclaw-knolo-query-v1",
+        "receiptId": "qr_9411683d2570429ea3b4918a",
+        "byteSha256": "e3a8705da633b3c33f9e717d5f1373668fdcbf3fd1277b1465405320138827e2",
+        "stateRoot": "sha256-aadcbe1342ef7b16d415cd7952219d2d26e4fa674011c2f8521732c60523e782",
+        "principal": "box:reader",
+        "redactedCaller": false,
+        "integrity": "record-and-replay",
+        "decision": "allow"
+      },
+      "cite": {
+        "version": "knolo-verified-answer-v1",
+        "bundleSha256": "sha256-e1b53cd207254640fe261e80e3a5997cd6df4cd73b8bd4ab6efccea0cdec79b9",
+        "pack": {
+          "byteSha256": "e3a8705da633b3c33f9e717d5f1373668fdcbf3fd1277b1465405320138827e2",
+          "stateRoot": "sha256-aadcbe1342ef7b16d415cd7952219d2d26e4fa674011c2f8521732c60523e782"
+        }
+      }
+    },
+    "pooled": {
+      "verify": {
+        "ok": true,
+        "version": "knolo-receipt-bundle-v1",
+        "type": "openclaw-knolo-query-v1",
+        "receiptId": "qr_0f81c0881f994f2286cd5f38",
+        "byteSha256": "e3a8705da633b3c33f9e717d5f1373668fdcbf3fd1277b1465405320138827e2",
+        "stateRoot": "sha256-aadcbe1342ef7b16d415cd7952219d2d26e4fa674011c2f8521732c60523e782",
+        "principal": "box:reader",
+        "redactedCaller": false,
+        "integrity": "record-and-replay",
+        "decision": "allow"
+      },
+      "cite": {
+        "version": "knolo-verified-answer-v1",
+        "bundleSha256": "sha256-af870a586b1294780f04052dab178f423d62b6eb75b89289ce4d3ec76ddd34a8",
+        "pack": {
+          "byteSha256": "e3a8705da633b3c33f9e717d5f1373668fdcbf3fd1277b1465405320138827e2",
+          "stateRoot": "sha256-aadcbe1342ef7b16d415cd7952219d2d26e4fa674011c2f8521732c60523e782"
+        }
+      }
+    },
+    "disjoint": {
+      "verify": {
+        "ok": true,
+        "version": "knolo-receipt-bundle-v1",
+        "type": "openclaw-knolo-query-v1",
+        "receiptId": "qr_e26714375ca94dab9b1478ab",
+        "byteSha256": "e3a8705da633b3c33f9e717d5f1373668fdcbf3fd1277b1465405320138827e2",
+        "stateRoot": "sha256-aadcbe1342ef7b16d415cd7952219d2d26e4fa674011c2f8521732c60523e782",
+        "principal": "box:reader",
+        "redactedCaller": false,
+        "integrity": "record-and-replay",
+        "decision": "allow"
+      },
+      "cite": {
+        "version": "knolo-verified-answer-v1",
+        "bundleSha256": "sha256-a863228cb75a05d2d2c8b110a548f5f373c8a695877dc7a81739e413ae7f6fe4",
+        "pack": {
+          "byteSha256": "e3a8705da633b3c33f9e717d5f1373668fdcbf3fd1277b1465405320138827e2",
+          "stateRoot": "sha256-aadcbe1342ef7b16d415cd7952219d2d26e4fa674011c2f8521732c60523e782"
+        }
+      }
+    },
+    "overlap": {
+      "verify": {
+        "ok": true,
+        "version": "knolo-receipt-bundle-v1",
+        "type": "openclaw-knolo-query-v1",
+        "receiptId": "qr_e5a4d68a4042440290f04ab5",
+        "byteSha256": "e3a8705da633b3c33f9e717d5f1373668fdcbf3fd1277b1465405320138827e2",
+        "stateRoot": "sha256-aadcbe1342ef7b16d415cd7952219d2d26e4fa674011c2f8521732c60523e782",
+        "principal": "box:reader",
+        "redactedCaller": false,
+        "integrity": "record-and-replay",
+        "decision": "allow"
+      },
+      "cite": {
+        "version": "knolo-verified-answer-v1",
+        "bundleSha256": "sha256-40689d418cbea537ace64eeda5826df8569f9a35e1b1c954bd64e9c45c8dfe11",
+        "pack": {
+          "byteSha256": "e3a8705da633b3c33f9e717d5f1373668fdcbf3fd1277b1465405320138827e2",
+          "stateRoot": "sha256-aadcbe1342ef7b16d415cd7952219d2d26e4fa674011c2f8521732c60523e782"
+        }
+      }
+    },
+    "gap": {
+      "verify": {
+        "ok": true,
+        "version": "knolo-receipt-bundle-v1",
+        "type": "openclaw-knolo-query-v1",
+        "receiptId": "qr_eb7b124c841140969c0b31a7",
+        "byteSha256": "e3a8705da633b3c33f9e717d5f1373668fdcbf3fd1277b1465405320138827e2",
+        "stateRoot": "sha256-aadcbe1342ef7b16d415cd7952219d2d26e4fa674011c2f8521732c60523e782",
+        "principal": "box:reader",
+        "redactedCaller": false,
+        "integrity": "record-and-replay",
+        "decision": "allow"
+      },
+      "cite": {
+        "version": "knolo-verified-answer-v1",
+        "bundleSha256": "sha256-123ee8ea6996686db6f591ab966a0203b8b6bbcedaf7c50be632abb3a649f73b",
+        "pack": {
+          "byteSha256": "e3a8705da633b3c33f9e717d5f1373668fdcbf3fd1277b1465405320138827e2",
+          "stateRoot": "sha256-aadcbe1342ef7b16d415cd7952219d2d26e4fa674011c2f8521732c60523e782"
+        }
+      }
+    },
+    "exact": {
+      "verify": {
+        "ok": true,
+        "version": "knolo-receipt-bundle-v1",
+        "type": "openclaw-knolo-query-v1",
+        "receiptId": "qr_d3356e7da56e4020bb663f67",
+        "byteSha256": "e3a8705da633b3c33f9e717d5f1373668fdcbf3fd1277b1465405320138827e2",
+        "stateRoot": "sha256-aadcbe1342ef7b16d415cd7952219d2d26e4fa674011c2f8521732c60523e782",
+        "principal": "box:reader",
+        "redactedCaller": false,
+        "integrity": "record-and-replay",
+        "decision": "allow"
+      },
+      "cite": {
+        "version": "knolo-verified-answer-v1",
+        "bundleSha256": "sha256-d6f7d8d2943bb6efdb67b29a6e1abf0c0f66b16af64aadfd5da93e8dfaa88214",
+        "pack": {
+          "byteSha256": "e3a8705da633b3c33f9e717d5f1373668fdcbf3fd1277b1465405320138827e2",
+          "stateRoot": "sha256-aadcbe1342ef7b16d415cd7952219d2d26e4fa674011c2f8521732c60523e782"
+        }
+      }
+    },
+    "precision": {
+      "verify": {
+        "ok": true,
+        "version": "knolo-receipt-bundle-v1",
+        "type": "openclaw-knolo-query-v1",
+        "receiptId": "qr_625208e89cae4aa79d450afb",
+        "byteSha256": "e3a8705da633b3c33f9e717d5f1373668fdcbf3fd1277b1465405320138827e2",
+        "stateRoot": "sha256-aadcbe1342ef7b16d415cd7952219d2d26e4fa674011c2f8521732c60523e782",
+        "principal": "box:reader",
+        "redactedCaller": false,
+        "integrity": "record-and-replay",
+        "decision": "allow"
+      },
+      "cite": {
+        "version": "knolo-verified-answer-v1",
+        "bundleSha256": "sha256-3aece429408d0ef6929a09040741912a0a20bbd5dfa06b19a5827d826109d883",
+        "pack": {
+          "byteSha256": "e3a8705da633b3c33f9e717d5f1373668fdcbf3fd1277b1465405320138827e2",
+          "stateRoot": "sha256-aadcbe1342ef7b16d415cd7952219d2d26e4fa674011c2f8521732c60523e782"
+        }
+      }
+    },
+    "mismatch": {
+      "verify": {
+        "ok": true,
+        "version": "knolo-receipt-bundle-v1",
+        "type": "openclaw-knolo-query-v1",
+        "receiptId": "qr_99267ff63c0a47899d669831",
+        "byteSha256": "e3a8705da633b3c33f9e717d5f1373668fdcbf3fd1277b1465405320138827e2",
+        "stateRoot": "sha256-aadcbe1342ef7b16d415cd7952219d2d26e4fa674011c2f8521732c60523e782",
+        "principal": "box:reader",
+        "redactedCaller": false,
+        "integrity": "record-and-replay",
+        "decision": "allow"
+      },
+      "cite": {
+        "version": "knolo-verified-answer-v1",
+        "bundleSha256": "sha256-2577a75ad7458bb95b16dd327a65bea9d42751b2ba78b427543faf479c9b1fb5",
+        "pack": {
+          "byteSha256": "e3a8705da633b3c33f9e717d5f1373668fdcbf3fd1277b1465405320138827e2",
+          "stateRoot": "sha256-aadcbe1342ef7b16d415cd7952219d2d26e4fa674011c2f8521732c60523e782"
+        }
+      }
+    }
+  },
+  "reports": {
+    "pooled": {
+      "bundleSha256": "sha256-af870a586b1294780f04052dab178f423d62b6eb75b89289ce4d3ec76ddd34a8",
+      "verdict": "UNKNOWN",
+      "total": "1000",
+      "required": "990",
+      "lower": "988",
+      "upper": "994",
+      "witnesses": {
+        "lower": [
+          {
+            "population": "all",
+            "samples": [
+              {
+                "ms": 200,
+                "ok": "988",
+                "error": "6"
+              },
+              {
+                "ms": 201,
+                "ok": "6",
+                "error": "0"
+              }
+            ]
+          }
+        ],
+        "upper": [
+          {
+            "population": "all",
+            "samples": [
+              {
+                "ms": 0,
+                "ok": "994",
+                "error": "0"
+              },
+              {
+                "ms": 201,
+                "ok": "0",
+                "error": "6"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "disjoint": {
+      "bundleSha256": "sha256-a863228cb75a05d2d2c8b110a548f5f373c8a695877dc7a81739e413ae7f6fe4",
+      "verdict": "FAIL",
+      "total": "1000",
+      "required": "990",
+      "lower": "988",
+      "upper": "988",
+      "witnesses": {
+        "lower": [
+          {
+            "population": "north",
+            "samples": [
+              {
+                "ms": 200,
+                "ok": "494",
+                "error": "6"
+              }
+            ]
+          },
+          {
+            "population": "south",
+            "samples": [
+              {
+                "ms": 200,
+                "ok": "494",
+                "error": "0"
+              },
+              {
+                "ms": 201,
+                "ok": "6",
+                "error": "0"
+              }
+            ]
+          }
+        ],
+        "upper": [
+          {
+            "population": "north",
+            "samples": [
+              {
+                "ms": 0,
+                "ok": "494",
+                "error": "6"
+              }
+            ]
+          },
+          {
+            "population": "south",
+            "samples": [
+              {
+                "ms": 0,
+                "ok": "494",
+                "error": "0"
+              },
+              {
+                "ms": 201,
+                "ok": "6",
+                "error": "0"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "overlap": {
+      "bundleSha256": "sha256-40689d418cbea537ace64eeda5826df8569f9a35e1b1c954bd64e9c45c8dfe11",
+      "verdict": "PASS",
+      "total": "1000",
+      "required": "990",
+      "lower": "994",
+      "upper": "994",
+      "witnesses": {
+        "lower": [
+          {
+            "population": "stable",
+            "samples": [
+              {
+                "ms": 200,
+                "ok": "994",
+                "error": "0"
+              }
+            ]
+          },
+          {
+            "population": "unstable",
+            "samples": [
+              {
+                "ms": 201,
+                "ok": "0",
+                "error": "6"
+              }
+            ]
+          }
+        ],
+        "upper": [
+          {
+            "population": "stable",
+            "samples": [
+              {
+                "ms": 0,
+                "ok": "994",
+                "error": "0"
+              }
+            ]
+          },
+          {
+            "population": "unstable",
+            "samples": [
+              {
+                "ms": 201,
+                "ok": "0",
+                "error": "6"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "gap": {
+      "bundleSha256": "sha256-123ee8ea6996686db6f591ab966a0203b8b6bbcedaf7c50be632abb3a649f73b",
+      "verdict": "UNKNOWN",
+      "total": "1000",
+      "required": "990",
+      "lower": "985",
+      "upper": "999",
+      "witnesses": {
+        "lower": [
+          {
+            "population": "all",
+            "samples": [
+              {
+                "ms": 100,
+                "ok": "985",
+                "error": "0"
+              },
+              {
+                "ms": 250,
+                "ok": "14",
+                "error": "0"
+              },
+              {
+                "ms": 251,
+                "ok": "1",
+                "error": "0"
+              }
+            ]
+          }
+        ],
+        "upper": [
+          {
+            "population": "all",
+            "samples": [
+              {
+                "ms": 0,
+                "ok": "985",
+                "error": "0"
+              },
+              {
+                "ms": 101,
+                "ok": "14",
+                "error": "0"
+              },
+              {
+                "ms": 251,
+                "ok": "1",
+                "error": "0"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "exact": {
+      "bundleSha256": "sha256-d6f7d8d2943bb6efdb67b29a6e1abf0c0f66b16af64aadfd5da93e8dfaa88214",
+      "verdict": "PASS",
+      "total": "1001",
+      "required": "991",
+      "lower": "991",
+      "upper": "996",
+      "witnesses": {
+        "lower": [
+          {
+            "population": "all",
+            "samples": [
+              {
+                "ms": 200,
+                "ok": "991",
+                "error": "5"
+              },
+              {
+                "ms": 201,
+                "ok": "5",
+                "error": "0"
+              }
+            ]
+          }
+        ],
+        "upper": [
+          {
+            "population": "all",
+            "samples": [
+              {
+                "ms": 0,
+                "ok": "996",
+                "error": "0"
+              },
+              {
+                "ms": 201,
+                "ok": "0",
+                "error": "5"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "precision": {
+      "bundleSha256": "sha256-3aece429408d0ef6929a09040741912a0a20bbd5dfa06b19a5827d826109d883",
+      "verdict": "FAIL",
+      "total": "900719925474099300",
+      "required": "891712726219358307",
+      "lower": "891712726219358306",
+      "upper": "891712726219358306",
+      "witnesses": {
+        "lower": [
+          {
+            "population": "all",
+            "samples": [
+              {
+                "ms": 200,
+                "ok": "891712726219358306",
+                "error": "0"
+              },
+              {
+                "ms": 201,
+                "ok": "9007199254740994",
+                "error": "0"
+              }
+            ]
+          }
+        ],
+        "upper": [
+          {
+            "population": "all",
+            "samples": [
+              {
+                "ms": 0,
+                "ok": "891712726219358306",
+                "error": "0"
+              },
+              {
+                "ms": 201,
+                "ok": "9007199254740994",
+                "error": "0"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "mismatch": {
+      "bundleSha256": "sha256-2577a75ad7458bb95b16dd327a65bea9d42751b2ba78b427543faf479c9b1fb5",
+      "verdict": "INVALID",
+      "reason": "undeclared population"
+    }
+  },
+  "imageBase64": [
+    "S05MT1Y1AAAFAAAAgAAAAEtOTE9TQjEAAQAAAAAAAABvMwAAAAAAAG8DAAAAAAAAKXZjfWBUx35m",
+    "Cv6KD8I/rtVPDueV+OqMOr99QunfGt6q3L4TQu97FtQVzXlSIZ0tJuT6Z0ARwvhSFzLGBSPngoF3",
+    "Ll6oZFh3yyhUckds8aqboBoNG+DkAD9Ad6awE5jLAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABLU0VHAQEAAHscAAAA",
+    "AAAAvzWp0280dYGdGnIQhK/bD1vcQT1xa/HR4PLDNEvzmoKKpGVieXRlc1kBNnNvdXJjZTogbm90",
+    "ZXMvZXhhY3QubWQKbG9jYXRvcjogbGluZXMgMS00CgojIHJvdW5kaW5nIHVwd2FyZAoKeyJpZCI6",
+    "ImV4YWN0IiwicXVlcnkiOiJyb3VuZGluZyB1cHdhcmQiLCJjdXRvZmZNcyI6MjAwLCJnb2FsIjp7",
+    "Im51bWVyYXRvciI6Ijk5IiwiZGVub21pbmF0b3IiOiIxMDAifSwicG9wdWxhdGlvbnMiOlsiYWxs",
+    "Il0sInN0YXR1cyI6W3sicG9wdWxhdGlvbiI6ImFsbCIsInRvdGFsIjoiMTAwMSIsIm9rIjoiOTk2",
+    "In1dLCJsYXRlbmN5IjpbeyJwb3B1bGF0aW9uIjoiYWxsIiwidG90YWwiOiIxMDAxIiwibGUiOltb",
+    "MjAwLCI5OTYiXV19XX1iaWR4R3NoYTI1Ni0wMTlmNmI3MTBhZTI1YjIyZDkyM2RkNDBjY2IwZjQ2",
+    "NTFkOTAzMjhiYzBlMGY3MTNkYWM2ZTNhYTM1ZDEzOGJjZGtpbmRlY2h1bmtkbWV0YaNnbG9jYXRv",
+    "cmlsaW5lcyAxLTRkcGF0aG5ub3Rlcy9leGFjdC5tZGVzY29wZWVmaWxlc6RlYnl0ZXNZBIpzb3Vy",
+    "Y2U6IG5vdGVzL2JvdW5kcy5tZApsb2NhdG9yOiBsaW5lcyAxLTgKCiMgU2hhcnAgb3ZlcmxhcCBi",
+    "b3VuZHMKCldpdGhpbiBvbmUgcG9wdWxhdGlvbiBvZiBOIHJlcXVlc3RzLCBsZXQgUyBzdWNjZWVk",
+    "LiBGb3IgaW5jbHVzaXZlIGxhdGVuY3kgY3V0b2ZmIFQgZmluZCBMLCB0aGUgY3VtdWxhdGl2ZSBj",
+    "b3VudCBhdCB0aGUgbGFzdCBlZGdlIGF0IG9yIGJlbG93IFQgKGRlZmF1bHQgMCkuIExldCBIIGJl",
+    "IHRoZSBjb3VudCBhdCB0aGUgZmlyc3QgZWRnZSBhdCBvciBhYm92ZSBUIChkZWZhdWx0IE4pLiBJ",
+    "ZiBhbiBlZGdlIGVxdWFscyBULCBMIGFuZCBIIGFncmVlLiBPdGhlcndpc2UgdGhlIGJ1Y2tldCBj",
+    "b250YWluaW5nIFQgY2FuIHNpdCBlbnRpcmVseSBvbiBlaXRoZXIgc2lkZS4gTmV2ZXIgaW50ZXJw",
+    "b2xhdGUgaXQuCgpBdCBsZWFzdCBtYXgoMCwgUyArIEwgLSBOKSByZXF1ZXN0cyBhcmUgZ29vZC4g",
+    "QXQgbW9zdCBOIC0gTCBzdWNjZXNzZXMgZml0IG91dHNpZGUgdGhlIGNlcnRhaW5seSBmYXN0IGdy",
+    "b3VwLiBBdCBtb3N0IG1pbihTLCBIKSBhcmUgZ29vZCBiZWNhdXNlIG5laXRoZXIgbWFyZ2luIGNh",
+    "biBiZSBleGNlZWRlZC4gQm90aCBsaW1pdHMgYXJlIGF0dGFpbmFibGUuIFBsYWNlIGV2ZXJ5IG9j",
+    "Y3VwaWVkIGJ1Y2tldCBhdCBpdHMgbGF0ZXN0IHBvc3NpYmxlIG1pbGxpc2Vjb25kIGFuZCBhc3Np",
+    "Z24gc3VjY2Vzc2VzIGZyb20gc2xvd2VzdCB0byBmYXN0ZXN0IGZvciB0aGUgbWluaW11bS4gUmV2",
+    "ZXJzZSBib3RoIGNob2ljZXMgZm9yIHRoZSBtYXhpbXVtLiBSZXByZXNlbnQgYW4gdW5ib3VuZGVk",
+    "IHRhaWwgYnkgYSB0aW1lIGxhcmdlciB0aGFuIHRoZSBmaW5hbCBlZGdlIGFuZCBUIGZvciB0aGUg",
+    "bWluaW11bS4KClRoZXNlIGFyZSBjb21wYXRpYmxlIGV4YW1wbGVzLCBub3QgcmVjb3ZlcmVkIGxv",
+    "Z3MuIFZlcmlmeSB0aGVpciBtYXJnaW5zIGJ5IHJlLWJpbm5pbmcuIEFkZCBlbmRwb2ludCBjb3Vu",
+    "dHMgYWNyb3NzIGRpc2pvaW50IHBvcHVsYXRpb25zIGJlZm9yZSBjb21wYXJpbmcgd2l0aCB0aGUg",
+    "Z2xvYmFsIG9iamVjdGl2ZS4gQXZlcmFnaW5nIHBlci1yZWdpb24gcGVyY2VudGFnZXMgY2hhbmdl",
+    "cyB0aGUgZGVub21pbmF0b3IuIE11bHRpcGx5aW5nIHRoZSB0d28gb2JzZXJ2ZWQgcmF0ZXMgYXNz",
+    "dW1lcyBpbmRlcGVuZGVuY2UuYmlkeEdzaGEyNTYtMDZiZjU2ZTZjMGM2ZDcyNTc4NjI2ZWIyZDdl",
+    "M2IxNGFiZjI2NTVjMDJhNzY1MzgyNmM3ODhmMDcyNDIxMjUxNmRraW5kZWNodW5rZG1ldGGjZ2xv",
+    "Y2F0b3JpbGluZXMgMS04ZHBhdGhvbm90ZXMvYm91bmRzLm1kZXNjb3BlZWZpbGVzpGVieXRlc1kB",
+    "eHNvdXJjZTogbm90ZXMvcHJlY2lzaW9uLm1kCmxvY2F0b3I6IGxpbmVzIDEtNAoKIyBwcmVjaXNp",
+    "b24gY2xpZmYKCnsiaWQiOiJwcmVjaXNpb24iLCJxdWVyeSI6InByZWNpc2lvbiBjbGlmZiIsImN1",
+    "dG9mZk1zIjoyMDAsImdvYWwiOnsibnVtZXJhdG9yIjoiOTkiLCJkZW5vbWluYXRvciI6IjEwMCJ9",
+    "LCJwb3B1bGF0aW9ucyI6WyJhbGwiXSwic3RhdHVzIjpbeyJwb3B1bGF0aW9uIjoiYWxsIiwidG90",
+    "YWwiOiI5MDA3MTk5MjU0NzQwOTkzMDAiLCJvayI6IjkwMDcxOTkyNTQ3NDA5OTMwMCJ9XSwibGF0",
+    "ZW5jeSI6W3sicG9wdWxhdGlvbiI6ImFsbCIsInRvdGFsIjoiOTAwNzE5OTI1NDc0MDk5MzAwIiwi",
+    "bGUiOltbMjAwLCI4OTE3MTI3MjYyMTkzNTgzMDYiXV19XX1iaWR4R3NoYTI1Ni0xMTQ4NjI0Zjc4",
+    "ZWFlZjNiYjU1M2UwN2I1Njg1NmI4MmNhYjNkNGNmMWJlOGIyZTVhM2FjZTdmZWNkMmFiMmEzZGtp",
+    "bmRlY2h1bmtkbWV0YaNnbG9jYXRvcmlsaW5lcyAxLTRkcGF0aHJub3Rlcy9wcmVjaXNpb24ubWRl",
+    "c2NvcGVlZmlsZXOkZWJ5dGVzWQG4c291cmNlOiBub3Rlcy9vdmVybGFwLm1kCmxvY2F0b3I6IGxp",
+    "bmVzIDEtNAoKIyBvdmVybGFwcGluZyBtaXNzZXMKCnsiaWQiOiJvdmVybGFwIiwicXVlcnkiOiJv",
+    "dmVybGFwcGluZyBtaXNzZXMiLCJjdXRvZmZNcyI6MjAwLCJnb2FsIjp7Im51bWVyYXRvciI6Ijk5",
+    "IiwiZGVub21pbmF0b3IiOiIxMDAifSwicG9wdWxhdGlvbnMiOlsic3RhYmxlIiwidW5zdGFibGUi",
+    "XSwic3RhdHVzIjpbeyJwb3B1bGF0aW9uIjoic3RhYmxlIiwidG90YWwiOiI5OTQiLCJvayI6Ijk5",
+    "NCJ9LHsicG9wdWxhdGlvbiI6InVuc3RhYmxlIiwidG90YWwiOiI2Iiwib2siOiIwIn1dLCJsYXRl",
+    "bmN5IjpbeyJwb3B1bGF0aW9uIjoidW5zdGFibGUiLCJ0b3RhbCI6IjYiLCJsZSI6W1syMDAsIjAi",
+    "XV19LHsicG9wdWxhdGlvbiI6InN0YWJsZSIsInRvdGFsIjoiOTk0IiwibGUiOltbMjAwLCI5OTQi",
+    "XV19XX1iaWR4R3NoYTI1Ni0yM2VhZDVhMzNmYTFkMWVjYmQ3NWQ3YTg1ZWRjOTExNWU1NThmNmEy",
+    "ZWUzYzdjZDJjNWJiZGI4ZWY0MTBkY2U3ZGtpbmRlY2h1bmtkbWV0YaNnbG9jYXRvcmlsaW5lcyAx",
+    "LTRkcGF0aHBub3Rlcy9vdmVybGFwLm1kZXNjb3BlZWZpbGVzpGVieXRlc1kBsHNvdXJjZTogbm90",
+    "ZXMvZGlzam9pbnQubWQKbG9jYXRvcjogbGluZXMgMS00CgojIGRpc2pvaW50IG1pc3NlcwoKeyJp",
+    "ZCI6ImRpc2pvaW50IiwicXVlcnkiOiJkaXNqb2ludCBtaXNzZXMiLCJjdXRvZmZNcyI6MjAwLCJn",
+    "b2FsIjp7Im51bWVyYXRvciI6Ijk5IiwiZGVub21pbmF0b3IiOiIxMDAifSwicG9wdWxhdGlvbnMi",
+    "Olsibm9ydGgiLCJzb3V0aCJdLCJzdGF0dXMiOlt7InBvcHVsYXRpb24iOiJub3J0aCIsInRvdGFs",
+    "IjoiNTAwIiwib2siOiI0OTQifSx7InBvcHVsYXRpb24iOiJzb3V0aCIsInRvdGFsIjoiNTAwIiwi",
+    "b2siOiI1MDAifV0sImxhdGVuY3kiOlt7InBvcHVsYXRpb24iOiJzb3V0aCIsInRvdGFsIjoiNTAw",
+    "IiwibGUiOltbMjAwLCI0OTQiXV19LHsicG9wdWxhdGlvbiI6Im5vcnRoIiwidG90YWwiOiI1MDAi",
+    "LCJsZSI6W1syMDAsIjUwMCJdXX1dfWJpZHhHc2hhMjU2LTc0ZWU2NjRiYzg4Mzc0Y2YwYjkyYzJl",
+    "M2RhZTA2NjZjOGYzZGIxNDc1ODljODM4YmU3ZjNjOTZiNzM5NzZhYmFka2luZGVjaHVua2RtZXRh",
+    "o2dsb2NhdG9yaWxpbmVzIDEtNGRwYXRocW5vdGVzL2Rpc2pvaW50Lm1kZXNjb3BlZWZpbGVzpGVi",
+    "eXRlc1kBTnNvdXJjZTogbm90ZXMvbWlzbWF0Y2gubWQKbG9jYXRvcjogbGluZXMgMS00CgojIGRp",
+    "ZmZlcmVudCBwb3B1bGF0aW9ucwoKeyJpZCI6Im1pc21hdGNoIiwicXVlcnkiOiJkaWZmZXJlbnQg",
+    "cG9wdWxhdGlvbnMiLCJjdXRvZmZNcyI6MjAwLCJnb2FsIjp7Im51bWVyYXRvciI6Ijk5IiwiZGVu",
+    "b21pbmF0b3IiOiIxMDAifSwicG9wdWxhdGlvbnMiOlsiYmx1ZSJdLCJzdGF0dXMiOlt7InBvcHVs",
+    "YXRpb24iOiJibHVlIiwidG90YWwiOiIxMDAwIiwib2siOiIxMDAwIn1dLCJsYXRlbmN5IjpbeyJw",
+    "b3B1bGF0aW9uIjoiZ3JlZW4iLCJ0b3RhbCI6IjEwMDAiLCJsZSI6W1syMDAsIjEwMDAiXV19XX1i",
+    "aWR4R3NoYTI1Ni03YzNhMGMyNTliMDg1NmVjNmY5MDllZTIxMTZmNDQyNDU4ODgyYzFkYjM0Njli",
+    "NDk3ODc3Y2JhOWVlOTgzODU1ZGtpbmRlY2h1bmtkbWV0YaNnbG9jYXRvcmlsaW5lcyAxLTRkcGF0",
+    "aHFub3Rlcy9taXNtYXRjaC5tZGVzY29wZWVmaWxlc6RlYnl0ZXNZBB1zb3VyY2U6IG5vdGVzL2lk",
+    "ZW50aXR5Lm1kCmxvY2F0b3I6IGxpbmVzIDEtOAoKIyBQb3B1bGF0aW9uIGNvbnRyYWN0CgpBdCBh",
+    "IGdpdmVuIGN1dG9mZiwgd2hhdCBzaGFyZSBvZiBlbGlnaWJsZSByZXF1ZXN0cyBib3RoIHN1Y2Nl",
+    "ZWRlZCBhbmQgZmluaXNoZWQgb24gdGltZT8gVXNlIG9uZSByZXF1ZXN0IG9uY2UuIENvdW50IHVu",
+    "c3VjY2Vzc2Z1bCBhdHRlbXB0cyBhbmQgdGltZW91dHMgaW4gdGhlIGxhdGVuY3kgcG9wdWxhdGlv",
+    "biB0b28uIElmIHRoZSBpbnN0cnVtZW50YXRpb24gZXhjbHVkZXMgdGhlbSwgc3RvcCBhbmQgcmVj",
+    "b3ZlciBhbGlnbmVkIGNvdW50ZXJzLiBUd28gZXF1YWxseSBsb25nIHRpbWUgd2luZG93cyBjYW4g",
+    "Y292ZXIgZW50aXJlbHkgZGlmZmVyZW50IHRyYWZmaWMuCgpSZXF1aXJlIGFuIGluZGVwZW5kZW50",
+    "IGxpc3Qgb2YgZGlzam9pbnQgcG9wdWxhdGlvbiBrZXlzIGNvdmVyaW5nIHRoZSBmdWxsIHNjb3Bl",
+    "LiBFYWNoIGtleSBpZGVudGlmaWVzIGEgd2luZG93LCByb3V0ZSwgcmVsZWFzZSwgY29ob3J0IGFu",
+    "ZCBjb3VudGluZyBwb2xpY3kuIEJvdGggZXhwb3J0cyBtdXN0IHN1cHBseSBleGFjdGx5IG9uZSBy",
+    "b3cgcGVyIGtleSB3aXRoIG1hdGNoaW5nIHRvdGFscy4gVXNlIGRlbHRhcyBhY3Jvc3MgdGhlIHNh",
+    "bWUgaW50ZXJ2YWwgd2l0aCByZXNldHMgYWxyZWFkeSByZXNvbHZlZC4gQSBkdXBsaWNhdGUsIG1p",
+    "c3Npbmcga2V5LCBkZWNyZWFzaW5nIGN1bXVsYXRpdmUgY291bnQgb3IgZnJhY3Rpb25hbCBjb3Vu",
+    "dCBpbnZhbGlkYXRlcyB0aGlzIGlucHV0LiBBbiBhbGwtZW1wdHkgd2luZG93IGhhcyBubyBzaGFy",
+    "ZS4KCktleSBlcXVhbGl0eSBpcyBhbiBhc3N1bXB0aW9uIGFib3V0IGluc3RydW1lbnRhdGlvbi4g",
+    "Q2hlY2sgZm9yIG92ZXJsYXBwaW5nIGNvaG9ydHMsIHNhbXBsaW5nLCByZXRyeSBkb3VibGUgY291",
+    "bnRzIGFuZCBjbG9jayBkcmlmdCB1cHN0cmVhbS4gQSByZWNlaXB0IGNhbm5vdCBjZXJ0aWZ5IGFu",
+    "eSBvZiB0aG9zZSBjb25kaXRpb25zLiBOZXZlciBzdWJzdGl0dXRlIGEgemVybyBmb3IgYW4gYWJz",
+    "ZW50IG1ldHJpYy5iaWR4R3NoYTI1Ni05ODJjYTg1YmRkMGJiZTM1ZjE5MGUwZWIwMWE1YTIyZDhk",
+    "ZTA5ZmU3NTY3Nzc5ZDQwMWQ3YTk1MDQyODQ3NWIyZGtpbmRlY2h1bmtkbWV0YaNnbG9jYXRvcmls",
+    "aW5lcyAxLThkcGF0aHFub3Rlcy9pZGVudGl0eS5tZGVzY29wZWVmaWxlc6RlYnl0ZXNZAUFzb3Vy",
+    "Y2U6IG5vdGVzL2dhcC5tZApsb2NhdG9yOiBsaW5lcyAxLTQKCiMgbWlzc2luZyBib3VuZGFyeQoK",
+    "eyJpZCI6ImdhcCIsInF1ZXJ5IjoibWlzc2luZyBib3VuZGFyeSIsImN1dG9mZk1zIjoyMDAsImdv",
+    "YWwiOnsibnVtZXJhdG9yIjoiOTkiLCJkZW5vbWluYXRvciI6IjEwMCJ9LCJwb3B1bGF0aW9ucyI6",
+    "WyJhbGwiXSwic3RhdHVzIjpbeyJwb3B1bGF0aW9uIjoiYWxsIiwidG90YWwiOiIxMDAwIiwib2si",
+    "OiIxMDAwIn1dLCJsYXRlbmN5IjpbeyJwb3B1bGF0aW9uIjoiYWxsIiwidG90YWwiOiIxMDAwIiwi",
+    "bGUiOltbMTAwLCI5ODUiXSxbMjUwLCI5OTkiXV19XX1iaWR4R3NoYTI1Ni1iMWE2ZTFhZDA0M2Zk",
+    "MmVmNGVmYTk1N2VlMTE2YzE2MWU1MzQ4ZDMzZmY5ZGM4ODU5ZjkzYmNkMzEzZDgwMTIzZGtpbmRl",
+    "Y2h1bmtkbWV0YaNnbG9jYXRvcmlsaW5lcyAxLTRkcGF0aGxub3Rlcy9nYXAubWRlc2NvcGVlZmls",
+    "ZXOkZWJ5dGVzWQE6c291cmNlOiBub3Rlcy9wb29sZWQubWQKbG9jYXRvcjogbGluZXMgMS00Cgoj",
+    "IHBvb2xlZCBkYXNoYm9hcmQKCnsiaWQiOiJwb29sZWQiLCJxdWVyeSI6InBvb2xlZCBkYXNoYm9h",
+    "cmQiLCJjdXRvZmZNcyI6MjAwLCJnb2FsIjp7Im51bWVyYXRvciI6Ijk5IiwiZGVub21pbmF0b3Ii",
+    "OiIxMDAifSwicG9wdWxhdGlvbnMiOlsiYWxsIl0sInN0YXR1cyI6W3sicG9wdWxhdGlvbiI6ImFs",
+    "bCIsInRvdGFsIjoiMTAwMCIsIm9rIjoiOTk0In1dLCJsYXRlbmN5IjpbeyJwb3B1bGF0aW9uIjoi",
+    "YWxsIiwidG90YWwiOiIxMDAwIiwibGUiOltbMjAwLCI5OTQiXV19XX1iaWR4R3NoYTI1Ni1jMzIx",
+    "YjdiZDkwNTUyZmEzMDdhMWRhMzBhMmE0ODNiMjNlZTE0MjQ4YzA5MDkwNDAzNzBkMzM3NGM0ODBm",
+    "YmViZGtpbmRlY2h1bmtkbWV0YaNnbG9jYXRvcmlsaW5lcyAxLTRkcGF0aG9ub3Rlcy9wb29sZWQu",
+    "bWRlc2NvcGVlZmlsZXOkZWJ5dGVzWQPoc291cmNlOiBub3Rlcy9kZWNpc2lvbi5tZApsb2NhdG9y",
+    "OiBsaW5lcyAxLTgKCiMgRGVwbG95bWVudCBkZWNpc2lvbgoKRm9yIGEgdGFyZ2V0IG9mIGF0IGxl",
+    "YXN0IGEvYiwgcmVxdWlyZSBjZWlsKGEgKiBOIC8gYikgZ29vZCByZXF1ZXN0cy4gS2VlcCBjb3Vu",
+    "dHMgYXMgaW50ZWdlcnMuIEEgcm91bmRlZCBkYXNoYm9hcmQgY2FuIGRpc3BsYXkgOTklIHdoaWxl",
+    "IHRoZSBjb3VudCBtaXNzZXMgYnkgb25lLgoKUEFTUyBpZiB0aGUgbG93ZXIgZW5kcG9pbnQgcmVh",
+    "Y2hlcyB0aGUgcmVxdWlyZW1lbnQuIEZBSUwgaWYgdGhlIHVwcGVyIGVuZHBvaW50IGZhbGxzIHNo",
+    "b3J0LiBPdGhlcndpc2UgcmV0dXJuIFVOS05PV04gYW5kIHNob3cgYSBwYWlyIG9mIGZlYXNpYmxl",
+    "IHRhYmxlcyBvbiBvcHBvc2l0ZSBzaWRlcy4gSU5WQUxJRCBtZWFucyB0aGUgaW5wdXQgY29udHJh",
+    "Y3QgZmFpbGVkLiBPbmx5IFBBU1MgY2xlYXJzIHRoaXMgb25lIG9iamVjdGl2ZS4gVGhlIG90aGVy",
+    "IHRocmVlIG91dGNvbWVzIGFsbCBibG9jayBhbiBhdXRvbWF0ZWQgcmVsZWFzZSwgZm9yIGRpZmZl",
+    "cmVudCByZWFzb25zLgoKRm9yIFVOS05PV04sIHRoZSBzbWFsbGVzdCB1c2VmdWwgbmV3IG1ldHJp",
+    "YyBpcyBvbmUgam9pbnQgY291bnRlci4gSW5jcmVtZW50IGl0IG9uY2Ugd2hlbiBhbiBlbGlnaWJs",
+    "ZSByZXF1ZXN0IGJvdGggc3VjY2VlZHMgYW5kIG1lZXRzIHRoZSBpbmNsdXNpdmUgY3V0b2ZmLiBL",
+    "ZWVwIGl0cyBkZW5vbWluYXRvciwgaW50ZXJ2YWwgYW5kIGxhYmVscyBhbGlnbmVkLiBBbiBleGFj",
+    "dCBsYXRlbmN5IGJ1Y2tldCBhdCB0aGUgY3V0b2ZmIGNhbiBzZXR0bGUgYnVja2V0IHVuY2VydGFp",
+    "bnR5LCB5ZXQgc3RpbGwgbGVhdmUgdGhlIHBhaXJpbmcgdW5rbm93bi4gRm9yIElOVkFMSUQgcmVw",
+    "YWlyIHRlbGVtZXRyeSBiZWZvcmUgcmVjYWxjdWxhdGluZy4gRm9yIEZBSUwgaW52ZXN0aWdhdGUg",
+    "dGhlIG9ic2VydmVkIHdpbmRvdyBiZWZvcmUgZ2VuZXJhbGl6aW5nIHRvIGZ1dHVyZSBsb2FkLmJp",
+    "ZHhHc2hhMjU2LWUzNmFlODJjMDMzYWM2ZDc3NDE1MGZjODgyYzVjYmE0YjE5MzkzOWRiOTBmZGMz",
+    "MjEwMDA4NDE3NjEzZDYyM2Jka2luZGVjaHVua2RtZXRho2dsb2NhdG9yaWxpbmVzIDEtOGRwYXRo",
+    "cW5vdGVzL2RlY2lzaW9uLm1kZXNjb3BlZWZpbGVzS1NFRwIBAACEFQAAAAAAAEF3+nf6GBDYSRjs",
+    "C7NDcyp5EFMy01WMITKoSKlhq7n3iqplYWN0b3Jpa25vbG8tYm94bGFjdG9yQ291bnRlcgRiaWR4",
+    "R3NoYTI1Ni0xZGUwYjE0ZmQwMTNjNjhjYjJiNGE4MDhmOGI4OTViZmQ5MWM4YzAwYzczOTgxYmJh",
+    "MTY2M2I3ZjJkOTQwNGEwZGtpbmRsZG9jdW1lbnQucHV0Z3BhcmVudHOBeEdzaGEyNTYtN2M2OWRl",
+    "YjQ1ZDc1Nzc3ZDNjMDdjMjY5NGQ1NjcwNDlmNWEyOGQxZWMwZDk1N2UxZTA3ZjQxODE0NTFhZjMw",
+    "YmdwYXlsb2FkeEdzaGEyNTYtMjNlYWQ1YTMzZmExZDFlY2JkNzVkN2E4NWVkYzkxMTVlNTU4ZjZh",
+    "MmVlM2M3Y2QyYzViYmRiOGVmNDEwZGNlN2pwcm92ZW5hbmNloWhvYmplY3RJZHhHc2hhMjU2LTIz",
+    "ZWFkNWEzM2ZhMWQxZWNiZDc1ZDdhODVlZGM5MTE1ZTU1OGY2YTJlZTNjN2NkMmM1YmJkYjhlZjQx",
+    "MGRjZTdmdGFyZ2V0eEdzaGEyNTYtMjNlYWQ1YTMzZmExZDFlY2JkNzVkN2E4NWVkYzkxMTVlNTU4",
+    "ZjZhMmVlM2M3Y2QyYzViYmRiOGVmNDEwZGNlN210cmFuc2FjdGlvbklkeEdzaGEyNTYtN2M2OWRl",
+    "YjQ1ZDc1Nzc3ZDNjMDdjMjY5NGQ1NjcwNDlmNWEyOGQxZWMwZDk1N2UxZTA3ZjQxODE0NTFhZjMw",
+    "Ymd2ZXJzaW9uAaplYWN0b3Jpa25vbG8tYm94bGFjdG9yQ291bnRlcgZiaWR4R3NoYTI1Ni0yNDdk",
+    "OWQwMWRjNjYyN2ZkZmJjYjQ4ZGU4M2EyMDQ0MTEwZDAzMDU3NjI3YjBlM2E0Yzc3YWNmMWI4MDZh",
+    "YmJjZGtpbmRsZG9jdW1lbnQucHV0Z3BhcmVudHOBeEdzaGEyNTYtN2M2OWRlYjQ1ZDc1Nzc3ZDNj",
+    "MDdjMjY5NGQ1NjcwNDlmNWEyOGQxZWMwZDk1N2UxZTA3ZjQxODE0NTFhZjMwYmdwYXlsb2FkeEdz",
+    "aGEyNTYtN2MzYTBjMjU5YjA4NTZlYzZmOTA5ZWUyMTE2ZjQ0MjQ1ODg4MmMxZGIzNDY5YjQ5Nzg3",
+    "N2NiYTllZTk4Mzg1NWpwcm92ZW5hbmNloWhvYmplY3RJZHhHc2hhMjU2LTdjM2EwYzI1OWIwODU2",
+    "ZWM2ZjkwOWVlMjExNmY0NDI0NTg4ODJjMWRiMzQ2OWI0OTc4NzdjYmE5ZWU5ODM4NTVmdGFyZ2V0",
+    "eEdzaGEyNTYtN2MzYTBjMjU5YjA4NTZlYzZmOTA5ZWUyMTE2ZjQ0MjQ1ODg4MmMxZGIzNDY5YjQ5",
+    "Nzg3N2NiYTllZTk4Mzg1NW10cmFuc2FjdGlvbklkeEdzaGEyNTYtN2M2OWRlYjQ1ZDc1Nzc3ZDNj",
+    "MDdjMjY5NGQ1NjcwNDlmNWEyOGQxZWMwZDk1N2UxZTA3ZjQxODE0NTFhZjMwYmd2ZXJzaW9uAapl",
+    "YWN0b3Jpa25vbG8tYm94bGFjdG9yQ291bnRlcgliaWR4R3NoYTI1Ni01YmE0ODU1YTRmM2ViNmEy",
+    "N2E1ZmM5MmQ4ZWUyNGQ1MTRlNDJhY2E1OTU1YWQ2MzY3YmRhYWMxMzViNGQ0MjBjZGtpbmRsZG9j",
+    "dW1lbnQucHV0Z3BhcmVudHOBeEdzaGEyNTYtN2M2OWRlYjQ1ZDc1Nzc3ZDNjMDdjMjY5NGQ1Njcw",
+    "NDlmNWEyOGQxZWMwZDk1N2UxZTA3ZjQxODE0NTFhZjMwYmdwYXlsb2FkeEdzaGEyNTYtYzMyMWI3",
+    "YmQ5MDU1MmZhMzA3YTFkYTMwYTJhNDgzYjIzZWUxNDI0OGMwOTA5MDQwMzcwZDMzNzRjNDgwZmJl",
+    "Ympwcm92ZW5hbmNloWhvYmplY3RJZHhHc2hhMjU2LWMzMjFiN2JkOTA1NTJmYTMwN2ExZGEzMGEy",
+    "YTQ4M2IyM2VlMTQyNDhjMDkwOTA0MDM3MGQzMzc0YzQ4MGZiZWJmdGFyZ2V0eEdzaGEyNTYtYzMy",
+    "MWI3YmQ5MDU1MmZhMzA3YTFkYTMwYTJhNDgzYjIzZWUxNDI0OGMwOTA5MDQwMzcwZDMzNzRjNDgw",
+    "ZmJlYm10cmFuc2FjdGlvbklkeEdzaGEyNTYtN2M2OWRlYjQ1ZDc1Nzc3ZDNjMDdjMjY5NGQ1Njcw",
+    "NDlmNWEyOGQxZWMwZDk1N2UxZTA3ZjQxODE0NTFhZjMwYmd2ZXJzaW9uAaplYWN0b3Jpa25vbG8t",
+    "Ym94bGFjdG9yQ291bnRlcgJiaWR4R3NoYTI1Ni01ZWUwOGUxMDk2OGRhMGNhMGZjMWMwM2U1ZWRj",
+    "MTBjMTBkMDE2NGY4MjMyOTg4ODhmNjAxYTlkYThmZTBlY2M2ZGtpbmRsZG9jdW1lbnQucHV0Z3Bh",
+    "cmVudHOBeEdzaGEyNTYtN2M2OWRlYjQ1ZDc1Nzc3ZDNjMDdjMjY5NGQ1NjcwNDlmNWEyOGQxZWMw",
+    "ZDk1N2UxZTA3ZjQxODE0NTFhZjMwYmdwYXlsb2FkeEdzaGEyNTYtMDZiZjU2ZTZjMGM2ZDcyNTc4",
+    "NjI2ZWIyZDdlM2IxNGFiZjI2NTVjMDJhNzY1MzgyNmM3ODhmMDcyNDIxMjUxNmpwcm92ZW5hbmNl",
+    "oWhvYmplY3RJZHhHc2hhMjU2LTA2YmY1NmU2YzBjNmQ3MjU3ODYyNmViMmQ3ZTNiMTRhYmYyNjU1",
+    "YzAyYTc2NTM4MjZjNzg4ZjA3MjQyMTI1MTZmdGFyZ2V0eEdzaGEyNTYtMDZiZjU2ZTZjMGM2ZDcy",
+    "NTc4NjI2ZWIyZDdlM2IxNGFiZjI2NTVjMDJhNzY1MzgyNmM3ODhmMDcyNDIxMjUxNm10cmFuc2Fj",
+    "dGlvbklkeEdzaGEyNTYtN2M2OWRlYjQ1ZDc1Nzc3ZDNjMDdjMjY5NGQ1NjcwNDlmNWEyOGQxZWMw",
+    "ZDk1N2UxZTA3ZjQxODE0NTFhZjMwYmd2ZXJzaW9uAaplYWN0b3Jpa25vbG8tYm94bGFjdG9yQ291",
+    "bnRlcgpiaWR4R3NoYTI1Ni02MGQzNGJiYjgzY2I3ZjBkNDJjMzFkZTc0MTc2OTRjNjI4NjAzMjNm",
+    "ZWZhNWJiMjI5NzY2MDJkN2U3NTU1MTIzZGtpbmRsZG9jdW1lbnQucHV0Z3BhcmVudHOBeEdzaGEy",
+    "NTYtN2M2OWRlYjQ1ZDc1Nzc3ZDNjMDdjMjY5NGQ1NjcwNDlmNWEyOGQxZWMwZDk1N2UxZTA3ZjQx",
+    "ODE0NTFhZjMwYmdwYXlsb2FkeEdzaGEyNTYtZTM2YWU4MmMwMzNhYzZkNzc0MTUwZmM4ODJjNWNi",
+    "YTRiMTkzOTM5ZGI5MGZkYzMyMTAwMDg0MTc2MTNkNjIzYmpwcm92ZW5hbmNloWhvYmplY3RJZHhH",
+    "c2hhMjU2LWUzNmFlODJjMDMzYWM2ZDc3NDE1MGZjODgyYzVjYmE0YjE5MzkzOWRiOTBmZGMzMjEw",
+    "MDA4NDE3NjEzZDYyM2JmdGFyZ2V0eEdzaGEyNTYtZTM2YWU4MmMwMzNhYzZkNzc0MTUwZmM4ODJj",
+    "NWNiYTRiMTkzOTM5ZGI5MGZkYzMyMTAwMDg0MTc2MTNkNjIzYm10cmFuc2FjdGlvbklkeEdzaGEy",
+    "NTYtN2M2OWRlYjQ1ZDc1Nzc3ZDNjMDdjMjY5NGQ1NjcwNDlmNWEyOGQxZWMwZDk1N2UxZTA3ZjQx",
+    "ODE0NTFhZjMwYmd2ZXJzaW9uAaplYWN0b3Jpa25vbG8tYm94bGFjdG9yQ291bnRlcgdiaWR4R3No",
+    "YTI1Ni02ZjI0ZWIzNDlmYWNmNzU4MDE1ZTg2ZmMxZTY5NzJmNTRhYWU2YTZlMGE3YzliNDUxYWRj",
+    "NjdkMjRjZDUwMjdlZGtpbmRsZG9jdW1lbnQucHV0Z3BhcmVudHOBeEdzaGEyNTYtN2M2OWRlYjQ1",
+    "ZDc1Nzc3ZDNjMDdjMjY5NGQ1NjcwNDlmNWEyOGQxZWMwZDk1N2UxZTA3ZjQxODE0NTFhZjMwYmdw",
+    "YXlsb2FkeEdzaGEyNTYtOTgyY2E4NWJkZDBiYmUzNWYxOTBlMGViMDFhNWEyMmQ4ZGUwOWZlNzU2",
+    "Nzc3OWQ0MDFkN2E5NTA0Mjg0NzViMmpwcm92ZW5hbmNloWhvYmplY3RJZHhHc2hhMjU2LTk4MmNh",
+    "ODViZGQwYmJlMzVmMTkwZTBlYjAxYTVhMjJkOGRlMDlmZTc1Njc3NzlkNDAxZDdhOTUwNDI4NDc1",
+    "YjJmdGFyZ2V0eEdzaGEyNTYtOTgyY2E4NWJkZDBiYmUzNWYxOTBlMGViMDFhNWEyMmQ4ZGUwOWZl",
+    "NzU2Nzc3OWQ0MDFkN2E5NTA0Mjg0NzViMm10cmFuc2FjdGlvbklkeEdzaGEyNTYtN2M2OWRlYjQ1",
+    "ZDc1Nzc3ZDNjMDdjMjY5NGQ1NjcwNDlmNWEyOGQxZWMwZDk1N2UxZTA3ZjQxODE0NTFhZjMwYmd2",
+    "ZXJzaW9uAaplYWN0b3Jpa25vbG8tYm94bGFjdG9yQ291bnRlcghiaWR4R3NoYTI1Ni1hY2FhMmEz",
+    "ZjQ2YzZiYWIxOGIwNWE0Y2E0MDgyYjdmZWIxZTAyYjE0Y2Q3ZjQ3OTcxNzNjYWJjYWM1NmM4YWMz",
+    "ZGtpbmRsZG9jdW1lbnQucHV0Z3BhcmVudHOBeEdzaGEyNTYtN2M2OWRlYjQ1ZDc1Nzc3ZDNjMDdj",
+    "MjY5NGQ1NjcwNDlmNWEyOGQxZWMwZDk1N2UxZTA3ZjQxODE0NTFhZjMwYmdwYXlsb2FkeEdzaGEy",
+    "NTYtYjFhNmUxYWQwNDNmZDJlZjRlZmE5NTdlZTExNmMxNjFlNTM0OGQzM2ZmOWRjODg1OWY5M2Jj",
+    "ZDMxM2Q4MDEyM2pwcm92ZW5hbmNloWhvYmplY3RJZHhHc2hhMjU2LWIxYTZlMWFkMDQzZmQyZWY0",
+    "ZWZhOTU3ZWUxMTZjMTYxZTUzNDhkMzNmZjlkYzg4NTlmOTNiY2QzMTNkODAxMjNmdGFyZ2V0eEdz",
+    "aGEyNTYtYjFhNmUxYWQwNDNmZDJlZjRlZmE5NTdlZTExNmMxNjFlNTM0OGQzM2ZmOWRjODg1OWY5",
+    "M2JjZDMxM2Q4MDEyM210cmFuc2FjdGlvbklkeEdzaGEyNTYtN2M2OWRlYjQ1ZDc1Nzc3ZDNjMDdj",
+    "MjY5NGQ1NjcwNDlmNWEyOGQxZWMwZDk1N2UxZTA3ZjQxODE0NTFhZjMwYmd2ZXJzaW9uAaplYWN0",
+    "b3Jpa25vbG8tYm94bGFjdG9yQ291bnRlcgViaWR4R3NoYTI1Ni1jYmM0YzE2YzE0Njk0ZTdkYzZm",
+    "ZTM5NDM5NTYwMGMwYWNiZWFmZTQxMDg2MzNmZGY2ZWEwYzY1NmE5YzI2NTYxZGtpbmRsZG9jdW1l",
+    "bnQucHV0Z3BhcmVudHOBeEdzaGEyNTYtN2M2OWRlYjQ1ZDc1Nzc3ZDNjMDdjMjY5NGQ1NjcwNDlm",
+    "NWEyOGQxZWMwZDk1N2UxZTA3ZjQxODE0NTFhZjMwYmdwYXlsb2FkeEdzaGEyNTYtNzRlZTY2NGJj",
+    "ODgzNzRjZjBiOTJjMmUzZGFlMDY2NmM4ZjNkYjE0NzU4OWM4MzhiZTdmM2M5NmI3Mzk3NmFiYWpw",
+    "cm92ZW5hbmNloWhvYmplY3RJZHhHc2hhMjU2LTc0ZWU2NjRiYzg4Mzc0Y2YwYjkyYzJlM2RhZTA2",
+    "NjZjOGYzZGIxNDc1ODljODM4YmU3ZjNjOTZiNzM5NzZhYmFmdGFyZ2V0eEdzaGEyNTYtNzRlZTY2",
+    "NGJjODgzNzRjZjBiOTJjMmUzZGFlMDY2NmM4ZjNkYjE0NzU4OWM4MzhiZTdmM2M5NmI3Mzk3NmFi",
+    "YW10cmFuc2FjdGlvbklkeEdzaGEyNTYtN2M2OWRlYjQ1ZDc1Nzc3ZDNjMDdjMjY5NGQ1NjcwNDlm",
+    "NWEyOGQxZWMwZDk1N2UxZTA3ZjQxODE0NTFhZjMwYmd2ZXJzaW9uAaplYWN0b3Jpa25vbG8tYm94",
+    "bGFjdG9yQ291bnRlcgFiaWR4R3NoYTI1Ni1kMmU3N2JmODRkNGFhOTk2YWFjYTY2MTYyNTQzOTli",
+    "YWY2M2VhYWNjMDMwNTcyY2I5YWZiOGI0ODE5Njk0NGQzZGtpbmRsZG9jdW1lbnQucHV0Z3BhcmVu",
+    "dHOAZ3BheWxvYWR4R3NoYTI1Ni0wMTlmNmI3MTBhZTI1YjIyZDkyM2RkNDBjY2IwZjQ2NTFkOTAz",
+    "MjhiYzBlMGY3MTNkYWM2ZTNhYTM1ZDEzOGJjanByb3ZlbmFuY2WhaG9iamVjdElkeEdzaGEyNTYt",
+    "MDE5ZjZiNzEwYWUyNWIyMmQ5MjNkZDQwY2NiMGY0NjUxZDkwMzI4YmMwZTBmNzEzZGFjNmUzYWEz",
+    "NWQxMzhiY2Z0YXJnZXR4R3NoYTI1Ni0wMTlmNmI3MTBhZTI1YjIyZDkyM2RkNDBjY2IwZjQ2NTFk",
+    "OTAzMjhiYzBlMGY3MTNkYWM2ZTNhYTM1ZDEzOGJjbXRyYW5zYWN0aW9uSWR4R3NoYTI1Ni03YzY5",
+    "ZGViNDVkNzU3NzdkM2MwN2MyNjk0ZDU2NzA0OWY1YTI4ZDFlYzBkOTU3ZTFlMDdmNDE4MTQ1MWFm",
+    "MzBiZ3ZlcnNpb24BqmVhY3Rvcmlrbm9sby1ib3hsYWN0b3JDb3VudGVyA2JpZHhHc2hhMjU2LWQy",
+    "ZWZlYWJhYzA4MDUwNDU5MjU1YTk4NTYwNGQ3NDhmNTUyYmMxYWE2Y2I2MDIyMWJiYmI3OGI4Mzdh",
+    "NTIzNDVka2luZGxkb2N1bWVudC5wdXRncGFyZW50c4F4R3NoYTI1Ni03YzY5ZGViNDVkNzU3Nzdk",
+    "M2MwN2MyNjk0ZDU2NzA0OWY1YTI4ZDFlYzBkOTU3ZTFlMDdmNDE4MTQ1MWFmMzBiZ3BheWxvYWR4",
+    "R3NoYTI1Ni0xMTQ4NjI0Zjc4ZWFlZjNiYjU1M2UwN2I1Njg1NmI4MmNhYjNkNGNmMWJlOGIyZTVh",
+    "M2FjZTdmZWNkMmFiMmEzanByb3ZlbmFuY2WhaG9iamVjdElkeEdzaGEyNTYtMTE0ODYyNGY3OGVh",
+    "ZWYzYmI1NTNlMDdiNTY4NTZiODJjYWIzZDRjZjFiZThiMmU1YTNhY2U3ZmVjZDJhYjJhM2Z0YXJn",
+    "ZXR4R3NoYTI1Ni0xMTQ4NjI0Zjc4ZWFlZjNiYjU1M2UwN2I1Njg1NmI4MmNhYjNkNGNmMWJlOGIy",
+    "ZTVhM2FjZTdmZWNkMmFiMmEzbXRyYW5zYWN0aW9uSWR4R3NoYTI1Ni03YzY5ZGViNDVkNzU3Nzdk",
+    "M2MwN2MyNjk0ZDU2NzA0OWY1YTI4ZDFlYzBkOTU3ZTFlMDdmNDE4MTQ1MWFmMzBiZ3ZlcnNpb24B",
+    "S1NFRwMBAAA/AwAAAAAAAP145XhbmwSe9PLipyXzaf2UJGB6VAYR8utF0uf0dJQWrWVhY3Rvcmlr",
+    "bm9sby1ib3hpZXZlbnRSb290eEdzaGEyNTYtYThiNjE3ZWIyNDQ4MzNiZDZjYmIwZGZmNWZkMTIz",
+    "YzY4Njk1NDU4YmE3OGZmZWNmNzY3NTExYzdhYTdlZDZkYXJldmVudFNlZ21lbnREaWdlc3R4R3No",
+    "YTI1Ni00MTc3ZmE3N2ZhMTgxMGQ4NDkxOGVjMGJiMzQzNzMyYTc5MTA1MzMyZDM1NThjMjEzMmE4",
+    "NDhhOTYxYWJiOWY3am9iamVjdFJvb3R4R3NoYTI1Ni00YzRmYzkyZmM4ZGU1NGFhNDE5NTFlMWU2",
+    "YWNiMjhjODI4ZmU3MGUzMWQzYTU2ODRkNzMxYzZmMDFiZDM5Y2Vmc29iamVjdFNlZ21lbnREaWdl",
+    "c3R4R3NoYTI1Ni1iZjM1YTlkMzZmMzQ3NTgxOWQxYTcyMTA4NGFmZGIwZjViZGM0MTNkNzE2YmYx",
+    "ZDFlMGYyYzMzNDRiZjM5YTgyZ3BhcmVudHOAanBvbGljeVJvb3R4R3NoYTI1Ni1mOGEyMmE1ZjFj",
+    "YzM3MDBhZjE1MDU2MzQzYmE4MzcyYzgwOTI3ZmU1YzYxOGJkNjlhOWZmZWI0NjYwOGRmMzM2b3J1",
+    "bnRpbWVDb250cmFjdHhHc2hhMjU2LTIxYzE0Y2JmOTEzOWI3Y2IzMTg2ZTkwODE2Njg2NjhhN2Rh",
+    "Yjc2MmY0OTBhMTFjNGE4NmJlZDVjMGVhZDJjYThqc2NoZW1hUm9vdHhHc2hhMjU2LWJhYmFmNjRj",
+    "MWMwZTY3MzQxMTUwNGI5ZDAxNWY2MmU3MjNiOTA1ODAzNWI3ZDVlNTY3OGJiYjMwMTYzYTVlODZo",
+    "c2VxdWVuY2UBb3RyYW5zYWN0aW9uUm9vdHhHc2hhMjU2LTQ0M2Q2NzIyNDc0YzEzNmE1Y2Y0YjMx",
+    "ZmIwNjdkOGIwM2EwMGM1NTBmNTUxZWI5NmZmMTg4ZjA4ZTgxYjc5OGVndmVyc2lvbgFldmlld3Oh",
+    "Z2xleGljYWx4R3NoYTI1Ni1kNTE3NDk3Njg2MmE5OTI5ODBlYzEyMDgxYjMwNzc3NmJmZjUxNDg2",
+    "MzFhODJjMjE4NGRjMjMwZjA2YjE3ZTQ3"
+  ]
+}
